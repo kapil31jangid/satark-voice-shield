@@ -1,0 +1,16 @@
+services:
+  satark:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: satark-voice-shield
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - VITE_LLM_API_KEY=${VITE_LLM_API_KEY:-}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o-mini}
+    restart: unless-stopped

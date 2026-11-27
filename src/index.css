@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+@layer base {
+  html {
+    font-size: 18px;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #FAF9F6;
+    color: #0F172A;
+    font-family:
+      "Plus Jakarta Sans",
+      "Noto Sans Devanagari",
+      "Noto Sans Gujarati",
+      system-ui,
+      -apple-system,
+      sans-serif;
+    line-height: 1.55;
+  }
+}
+
+@keyframes satark-pulse-ring {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.32);
+    opacity: 0;
+  }
+}
+
+@keyframes satark-wave {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes satark-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.satark-pulse-ring {
+  animation: satark-pulse-ring 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.satark-pulse-ring-delay {
+  animation: satark-pulse-ring 1.8s cubic-bezier(0.22, 1, 0.36, 1) 0.6s infinite;
+}
+
+.satark-wave-bar {
+  animation: satark-wave 0.9s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.satark-fade-up {
+  animation: satark-fade-up 0.28s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .satark-pulse-ring,
+  .satark-pulse-ring-delay,
+  .satark-wave-bar,
+  .satark-fade-up {
+    animation: none;
+  }
+}
