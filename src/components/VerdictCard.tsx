@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   CheckCircle2,
+  Gauge,
   PhoneCall,
   RotateCcw,
   ShieldAlert,
@@ -91,6 +92,7 @@ export function VerdictCard({
           bg: 'bg-red-50/70',
           bannerBg: 'bg-red-700',
           badgeBg: 'bg-red-100 text-red-950 border-red-300',
+          meterFill: 'bg-red-600',
           Icon: ShieldAlert,
         }
       : tier === 'green'
@@ -99,6 +101,7 @@ export function VerdictCard({
             bg: 'bg-emerald-50/70',
             bannerBg: 'bg-emerald-700',
             badgeBg: 'bg-emerald-100 text-emerald-950 border-emerald-300',
+            meterFill: 'bg-emerald-600',
             Icon: ShieldCheck,
           }
         : {
@@ -106,10 +109,31 @@ export function VerdictCard({
             bg: 'bg-amber-50/80',
             bannerBg: 'bg-amber-700',
             badgeBg: 'bg-amber-100 text-amber-950 border-amber-300',
+            meterFill: 'bg-amber-600',
             Icon: AlertTriangle,
           };
 
   const ShieldIcon = theme.Icon;
+  const urgency = typeof result.urgencyScore === 'number' ? result.urgencyScore : 0;
+  const triggers = result.manipulationTriggers ?? [];
+  const isRemoteQuestion =
+    result.interrogation?.questionId === 'remote_app_install';
+
+  const yesButtonLabel = isRemoteQuestion
+    ? language === 'en-IN'
+      ? 'Yes — Asked to Install App'
+      : language === 'gujarati'
+        ? 'હા — એપ ઇન્સ્ટોલ કરવાનું કહ્યું'
+        : 'Haan — App Install Karne Ko Kaha'
+    : strings.clarifyYesBtn;
+
+  const noButtonLabel = isRemoteQuestion
+    ? language === 'en-IN'
+      ? 'No — No App Asked'
+      : language === 'gujarati'
+        ? 'ના — કોઈ એપ નથી કહી'
+        : 'Nahi — Koi App Nahi Kaha'
+    : strings.clarifyNoBtn;
 
   return (
     <section
@@ -141,7 +165,6 @@ export function VerdictCard({
       </div>
 
       <div className="space-y-5 p-6">
-        {/* Cloud Fallback Status Note if triggered */}
         {result.cloudFallbackReason && (
           <div className="rounded-2xl border-2 border-amber-500/60 bg-amber-100/70 px-4 py-2.5 text-base font-bold text-amber-950">
             {result.cloudFallbackReason}
@@ -169,6 +192,43 @@ export function VerdictCard({
             </div>
           )}
         </div>
+
+        {/* Urgency & Manipulation Signal Meter */}
+        {(urgency > 0 || triggers.length > 0) && (
+          <div className="rounded-2xl border border-slate-300 bg-white p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-base font-extrabold text-[#0F172A]">
+                <Gauge className="h-5 w-5 text-slate-700" />
+                <span>Psychological Trigger &amp; Urgency Meter</span>
+              </div>
+              <span className="text-lg font-extrabold text-[#0F172A]">
+                {urgency}%
+              </span>
+            </div>
+            <div className="mt-2.5 h-3.5 w-full overflow-hidden rounded-full bg-slate-200">
+              <div
+                style={{ width: `${Math.max(6, urgency)}%` }}
+                className={`h-full rounded-full transition-all duration-300 ${theme.meterFill}`}
+              />
+            </div>
+            {triggers.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {triggers.map((trig) => (
+                  <span
+                    key={trig.id}
+                    className={`rounded-xl border px-3 py-1 text-sm font-extrabold ${
+                      trig.severity === 'high'
+                        ? 'border-red-300 bg-red-50 text-red-900'
+                        : 'border-amber-300 bg-amber-50 text-amber-950'
+                    }`}
+                  >
+                    {trig.label}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Calm 2-Sentence Explanation */}
         <p className="text-xl font-semibold leading-relaxed text-[#0F172A] sm:text-2xl">
@@ -212,12 +272,14 @@ export function VerdictCard({
           </div>
         )}
 
-        {/* Clarifying Question Box (for Panicked Partial Input) */}
+        {/* Multi-Turn Clarifying Interrogation Box */}
         {result.clarifyingQuestion && (
           <div className="rounded-2xl border-2 border-amber-700 bg-white p-5 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-extrabold uppercase tracking-wider text-amber-800">
-                1 Quick Safety Question
+                {result.interrogation
+                  ? `Safety Interrogation • Question ${result.interrogation.step} of ${result.interrogation.maxSteps}`
+                  : '1 Quick Safety Question'}
               </span>
               {isAwaitingClarification && (
                 <span className="rounded-full bg-rose-100 px-3 py-1 text-sm font-bold text-rose-800">
@@ -234,53 +296,56 @@ export function VerdictCard({
                 onClick={() => onClarificationAnswer('yes')}
                 className="min-h-[60px] flex-1 rounded-2xl bg-red-700 px-5 text-lg font-extrabold text-white hover:bg-red-800"
               >
-                {strings.clarifyYesBtn}
+                {yesButtonLabel}
               </button>
               <button
                 type="button"
                 onClick={() => onClarificationAnswer('no')}
                 className="min-h-[60px] flex-1 rounded-2xl bg-emerald-700 px-5 text-lg font-extrabold text-white hover:bg-emerald-800"
               >
-                {strings.clarifyNoBtn}
+                {noButtonLabel}
               </button>
             </div>
           </div>
         )}
 
         {/* One-Word Family Alert Escalation Prompt */}
-        {result.followUpPrompt && !result.clarifyingQuestion && !alertSent && !alertDeclined && (
-          <div className="rounded-2xl border-2 border-[#0F172A] bg-white p-5 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-extrabold uppercase tracking-wider text-sky-800">
-                Family Shield • {guardian.name} ({guardian.relation})
-              </span>
-              {isAwaitingFollowup && (
-                <span className="rounded-full bg-rose-100 px-3 py-1 text-sm font-bold text-rose-800">
-                  Listening for &ldquo;Haan&rdquo; / &ldquo;Nahi&rdquo;...
+        {result.followUpPrompt &&
+          !result.clarifyingQuestion &&
+          !alertSent &&
+          !alertDeclined && (
+            <div className="rounded-2xl border-2 border-[#0F172A] bg-white p-5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-extrabold uppercase tracking-wider text-sky-800">
+                  Family Shield • {guardian.name} ({guardian.relation})
                 </span>
-              )}
+                {isAwaitingFollowup && (
+                  <span className="rounded-full bg-rose-100 px-3 py-1 text-sm font-bold text-rose-800">
+                    Listening for &ldquo;Haan&rdquo; / &ldquo;Nahi&rdquo;...
+                  </span>
+                )}
+              </div>
+              <p className="mt-2 text-xl font-extrabold text-[#0F172A]">
+                {result.followUpPrompt}
+              </p>
+              <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={onSendGuardianAlert}
+                  className="min-h-[60px] flex-1 rounded-2xl bg-emerald-700 px-5 text-lg font-extrabold text-white shadow-sm hover:bg-emerald-800"
+                >
+                  {strings.sendAlertYesBtn}
+                </button>
+                <button
+                  type="button"
+                  onClick={onDeclineGuardianAlert}
+                  className="min-h-[60px] flex-1 rounded-2xl border-2 border-slate-300 bg-slate-50 px-5 text-lg font-bold text-[#0F172A] hover:bg-slate-100"
+                >
+                  {strings.sendAlertNoBtn}
+                </button>
+              </div>
             </div>
-            <p className="mt-2 text-xl font-extrabold text-[#0F172A]">
-              {result.followUpPrompt}
-            </p>
-            <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-              <button
-                type="button"
-                onClick={onSendGuardianAlert}
-                className="min-h-[60px] flex-1 rounded-2xl bg-emerald-700 px-5 text-lg font-extrabold text-white shadow-sm hover:bg-emerald-800"
-              >
-                {strings.sendAlertYesBtn}
-              </button>
-              <button
-                type="button"
-                onClick={onDeclineGuardianAlert}
-                className="min-h-[60px] flex-1 rounded-2xl border-2 border-slate-300 bg-slate-50 px-5 text-lg font-bold text-[#0F172A] hover:bg-slate-100"
-              >
-                {strings.sendAlertNoBtn}
-              </button>
-            </div>
-          </div>
-        )}
+          )}
 
         {/* Replay Voice & Reset Actions */}
         <div className="flex flex-wrap gap-3 pt-1">

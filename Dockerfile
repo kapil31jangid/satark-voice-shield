@@ -25,6 +25,7 @@ RUN npm install --omit=dev
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/dist-server ./dist-server
+RUN mkdir -p /app/data
 
 EXPOSE 3000
 

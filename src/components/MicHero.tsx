@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Loader2, Mic, MicOff, Send, Square } from 'lucide-react';
+import { Loader2, Mic, MicOff, PhoneIncoming, Send, Square } from 'lucide-react';
 import { UI_STRINGS } from '../data/i18n';
 import type { LanguageCode, VoiceState } from '../types/satark';
 
@@ -10,10 +10,14 @@ interface MicHeroProps {
   silenceMessage: string | null;
   micSupported: boolean;
   permissionDenied: boolean;
+  micLevel: number;
+  micBars: number[];
+  isLiveAudio: boolean;
   onMicTap: () => void;
   onDoneSpeaking: () => void;
   onCancelListening: () => void;
   onSubmitText: (text: string) => void;
+  onOpenCallSimulator: () => void;
 }
 
 export function MicHero({
@@ -23,10 +27,14 @@ export function MicHero({
   silenceMessage,
   micSupported,
   permissionDenied,
+  micLevel,
+  micBars,
+  isLiveAudio,
   onMicTap,
   onDoneSpeaking,
   onCancelListening,
   onSubmitText,
+  onOpenCallSimulator,
 }: MicHeroProps) {
   const [textInput, setTextInput] = useState('');
   const strings = UI_STRINGS[language];
@@ -63,19 +71,31 @@ export function MicHero({
     onSubmitText(cleaned);
   };
 
+  const dynamicScale = isListening && isLiveAudio ? 1.05 + micLevel * 0.45 : 1.15;
+
   return (
     <section
       aria-label="Voice Scam Check"
       className="rounded-3xl border-2 border-slate-200 bg-white p-5 shadow-sm sm:p-8"
     >
       <div className="flex flex-col items-center text-center">
-        {/* Large 140px x 140px Central Microphone Button */}
+        {/* Large 140px x 140px Central Microphone Button with Real-Time Audio Amplitude Ring */}
         <div className="relative my-3 flex items-center justify-center">
           {isListening && (
             <>
               <span
                 aria-hidden="true"
-                className="satark-pulse-ring absolute h-[140px] w-[140px] rounded-full bg-rose-500/30"
+                style={
+                  isLiveAudio
+                    ? {
+                        transform: `scale(${dynamicScale.toFixed(3)})`,
+                        transition: 'transform 75ms ease-out',
+                      }
+                    : undefined
+                }
+                className={`absolute h-[140px] w-[140px] rounded-full bg-rose-500/30 ${
+                  isLiveAudio ? '' : 'satark-pulse-ring'
+                }`}
               />
               <span
                 aria-hidden="true"
@@ -120,19 +140,26 @@ export function MicHero({
           </button>
         </div>
 
-        {/* Animated Speaking / Listening Audio Bars */}
+        {/* Real-Time AnalyserNode Bars (or Graceful CSS Fallback) */}
         {(isListening || isSpeaking) && (
           <div
             aria-hidden="true"
-            className="my-2 flex h-8 items-center justify-center gap-1.5"
+            className="my-2 flex h-9 items-center justify-center gap-1.5"
           >
-            {[0, 0.15, 0.3, 0.1, 0.25, 0.05, 0.2].map((delay, idx) => (
+            {(isListening && isLiveAudio
+              ? micBars
+              : [0.35, 0.6, 0.85, 1, 0.8, 0.55, 0.35]
+            ).map((val, idx) => (
               <span
                 key={idx}
-                style={{ animationDelay: `${delay}s` }}
-                className={`satark-wave-bar h-7 w-2 rounded-full ${
-                  isListening ? 'bg-rose-600' : 'bg-sky-600'
-                }`}
+                style={
+                  isListening && isLiveAudio
+                    ? { height: `${Math.round(10 + val * 26)}px` }
+                    : { animationDelay: `${idx * 0.1}s` }
+                }
+                className={`w-2 rounded-full transition-[height] duration-75 ${
+                  isListening && isLiveAudio ? '' : 'satark-wave-bar h-7'
+                } ${isListening ? 'bg-rose-600' : 'bg-sky-600'}`}
               />
             ))}
           </div>
@@ -177,7 +204,7 @@ export function MicHero({
           </div>
         )}
 
-        {/* Calm Silence Reassurance Banner (No Error Toast) */}
+        {/* Calm Silence Reassurance Banner */}
         {silenceMessage && (
           <div
             role="status"
@@ -188,7 +215,6 @@ export function MicHero({
           </div>
         )}
 
-        {/* Mic Unavailable / Permission Guidance */}
         {(permissionDenied || !micSupported) && (
           <p className="mt-3 text-base font-semibold text-amber-900">
             {strings.micUnsupportedHint}
@@ -220,6 +246,18 @@ export function MicHero({
             <span>{strings.inputSubmitBtn}</span>
           </button>
         </form>
+
+        {/* Flagship Live Scam Call Simulator Trigger */}
+        <div className="mt-4 w-full max-w-2xl">
+          <button
+            type="button"
+            onClick={onOpenCallSimulator}
+            className="inline-flex min-h-[58px] w-full items-center justify-center gap-2.5 rounded-2xl border-2 border-rose-700/40 bg-rose-50 px-5 text-lg font-extrabold text-rose-950 transition hover:border-rose-700 hover:bg-rose-100"
+          >
+            <PhoneIncoming className="h-6 w-6 text-rose-700" />
+            <span>Simulate Incoming Scam Call (Live Audio Demo)</span>
+          </button>
+        </div>
       </div>
     </section>
   );

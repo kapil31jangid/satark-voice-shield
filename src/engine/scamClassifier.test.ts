@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  advanceInterrogation,
   classifyTranscript,
   escalateClarificationAnswer,
   normalizeHinglishTranscript,
@@ -17,7 +18,7 @@ describe('Satark Scam Classifier & Phonetic Normalizer', () => {
     expect(normalized).toContain('meter');
   });
 
-  it('detects RED Electricity/Utility Disconnection Scam', () => {
+  it('detects RED Electricity/Utility Disconnection Scam with manipulation triggers', () => {
     const res = classifyTranscript(
       'Aapka bijli bill update nahi hua hai aaj raat 9 baje meter kat jayega link bheja hai 10 rupaye bharo',
     );
@@ -25,6 +26,8 @@ describe('Satark Scam Classifier & Phonetic Normalizer', () => {
     expect(res.tier).toBe('red');
     expect(res.category).toBe('electricity_scam');
     expect(res.followUpPrompt).toContain('Rohan');
+    expect(res.urgencyScore).toBeGreaterThanOrEqual(80);
+    expect(res.manipulationTriggers.some((t) => t.id === 'artificial_deadline')).toBe(true);
   });
 
   it('detects RED Fake Bank KYC / OTP Scam including phonetic STT', () => {
@@ -35,6 +38,7 @@ describe('Satark Scam Classifier & Phonetic Normalizer', () => {
     expect(res.tier).toBe('red');
     expect(res.category).toBe('kyc_otp_scam');
     expect(res.matchedSignals.length).toBeGreaterThanOrEqual(2);
+    expect(res.manipulationTriggers.some((t) => t.id === 'credential_harvest')).toBe(true);
   });
 
   it('detects RED Digital Arrest / Fake Police / Customs Parcel Scam', () => {
@@ -44,6 +48,7 @@ describe('Satark Scam Classifier & Phonetic Normalizer', () => {
     expect(res.status).toBe('verdict');
     expect(res.tier).toBe('red');
     expect(res.category).toBe('digital_arrest_scam');
+    expect(res.manipulationTriggers.some((t) => t.id === 'authority_impersonation')).toBe(true);
   });
 
   it('detects RED UPI Collect / QR Receive Money Trap', () => {
@@ -62,17 +67,47 @@ describe('Satark Scam Classifier & Phonetic Normalizer', () => {
     expect(res.status).toBe('verdict');
     expect(res.tier).toBe('red');
     expect(res.category).toBe('screen_share_apk_scam');
+    expect(res.manipulationTriggers.some((t) => t.id === 'remote_access_trap')).toBe(true);
   });
 
-  it('detects AMBER Panicked Partial Input and asks a clarifying voice question', () => {
+  it('detects AMBER Panicked Partial Input and starts multi-turn interrogation', () => {
     const res = classifyTranscript(
       'Beta jaldbazi mein mujhse ek anjaan link dab gaya hai bahut dar lag raha hai',
     );
     expect(res.status).toBe('verdict');
     expect(res.tier).toBe('amber');
     expect(res.category).toBe('panicked_partial_input');
-    expect(res.clarifyingQuestion).toBeTruthy();
     expect(res.clarifyingQuestion).toContain('UPI PIN');
+    expect(res.interrogation?.step).toBe(1);
+    expect(res.interrogation?.maxSteps).toBe(2);
+    expect(res.interrogation?.questionId).toBe('pin_or_details');
+  });
+
+  it('advances multi-turn interrogation: NO on PIN -> asks AnyDesk -> YES escalates to CRITICAL RED', () => {
+    const turn1 = classifyTranscript(
+      'Beta jaldbazi mein mujhse ek anjaan link dab gaya hai bahut dar lag raha hai',
+    );
+    const turn2 = advanceInterrogation(turn1, 'no', 'hinglish', 'Rohan', 'Son');
+    expect(turn2.tier).toBe('amber');
+    expect(turn2.interrogation?.step).toBe(2);
+    expect(turn2.interrogation?.questionId).toBe('remote_app_install');
+    expect(turn2.clarifyingQuestion).toContain('AnyDesk');
+
+    const escalated = advanceInterrogation(turn2, 'yes', 'hinglish', 'Rohan', 'Son');
+    expect(escalated.tier).toBe('red');
+    expect(escalated.category).toBe('screen_share_apk_scam');
+    expect(escalated.urgencyScore).toBeGreaterThanOrEqual(95);
+    expect(escalated.followUpPrompt).toContain('Rohan');
+  });
+
+  it('resolves multi-turn interrogation to GREEN when both PIN and AnyDesk checks are NO', () => {
+    const turn1 = classifyTranscript(
+      'Beta jaldbazi mein mujhse ek anjaan link dab gaya hai bahut dar lag raha hai',
+    );
+    const turn2 = advanceInterrogation(turn1, 'no', 'hinglish', 'Rohan', 'Son');
+    const safeClosure = advanceInterrogation(turn2, 'no', 'hinglish', 'Rohan', 'Son');
+    expect(safeClosure.tier).toBe('green');
+    expect(safeClosure.urgencyScore).toBeLessThanOrEqual(15);
   });
 
   it('escalates clarifying answer YES to RED emergency and NO to reassuring safe guidance', () => {
@@ -101,6 +136,7 @@ describe('Satark Scam Classifier & Phonetic Normalizer', () => {
     expect(pension.tier).toBe('green');
     expect(pension.category).toBe('safe_banking_guidance');
     expect(pension.followUpPrompt).toBeUndefined();
+    expect(pension.urgencyScore).toBeLessThanOrEqual(15);
 
     const upiRule = classifyTranscript('UPI PIN kab dalna hota hai paise aane par ya bhejne par');
     expect(upiRule.status).toBe('verdict');

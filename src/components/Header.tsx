@@ -1,4 +1,13 @@
-import { Pencil, PhoneCall, ShieldCheck, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import {
+  Pencil,
+  PhoneCall,
+  PhoneIncoming,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { UI_STRINGS } from '../data/i18n';
 import type { GuardianContact, LanguageCode } from '../types/satark';
 
@@ -12,6 +21,10 @@ interface HeaderProps {
   useCloudAi: boolean;
   onToggleCloudAi: () => void;
   cloudAiConfigured: boolean;
+  currentRoute: '/' | '/family';
+  onNavigate: (route: '/' | '/family') => void;
+  activeAlertCount: number;
+  onOpenCallSimulator: () => void;
 }
 
 const LANGUAGE_OPTIONS: Array<{ code: LanguageCode; label: string }> = [
@@ -30,6 +43,10 @@ export function Header({
   useCloudAi,
   onToggleCloudAi,
   cloudAiConfigured,
+  currentRoute,
+  onNavigate,
+  activeAlertCount,
+  onOpenCallSimulator,
 }: HeaderProps) {
   const strings = UI_STRINGS[language];
 
@@ -38,7 +55,11 @@ export function Header({
       <div className="mx-auto max-w-4xl px-4 py-3 sm:px-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           {/* Brand Logo + Tagline */}
-          <div className="flex items-center gap-3.5">
+          <button
+            type="button"
+            onClick={() => onNavigate('/')}
+            className="flex items-center gap-3.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0F172A]"
+          >
             <div
               className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#0F172A] text-white shadow-md"
               aria-hidden="true"
@@ -76,7 +97,7 @@ export function Header({
                 {strings.tagline}
               </p>
             </div>
-          </div>
+          </button>
 
           {/* Trusted Family Guardian Top-Right Card */}
           <button
@@ -105,7 +126,7 @@ export function Header({
           </button>
         </div>
 
-        {/* Language Selector + Voice & Cloud AI Controls */}
+        {/* Language Selector + Simulate Call, Voice, Cloud AI & Elder/Family Switch */}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-200/80 pt-3">
           <div
             className="flex flex-wrap items-center gap-2"
@@ -119,7 +140,7 @@ export function Header({
                   key={opt.code}
                   type="button"
                   onClick={() => onLanguageChange(opt.code)}
-                  className={`min-h-[48px] rounded-xl px-4 py-2 text-base font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0F172A] ${
+                  className={`min-h-[48px] rounded-xl px-3.5 py-2 text-base font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0F172A] ${
                     active
                       ? 'bg-[#0F172A] text-white shadow-sm'
                       : 'border-2 border-slate-300 bg-white text-[#0F172A] hover:border-slate-500'
@@ -134,17 +155,26 @@ export function Header({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={onOpenCallSimulator}
+              className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border-2 border-rose-600/50 bg-rose-50 px-3 py-2 text-sm font-extrabold text-rose-950 transition hover:border-rose-700 hover:bg-rose-100"
+            >
+              <PhoneIncoming className="h-4 w-4 text-rose-700" />
+              <span>Simulate Call</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onToggleMute}
-              className={`inline-flex min-h-[48px] items-center gap-2 rounded-xl border-2 px-3.5 py-2 text-base font-bold transition ${
+              className={`inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border-2 px-3 py-2 text-sm font-bold transition ${
                 isMuted
                   ? 'border-slate-400 bg-slate-100 text-slate-700'
                   : 'border-sky-700 bg-sky-50 text-sky-900'
               }`}
             >
               {isMuted ? (
-                <VolumeX className="h-5 w-5" />
+                <VolumeX className="h-4 w-4" />
               ) : (
-                <Volume2 className="h-5 w-5" />
+                <Volume2 className="h-4 w-4" />
               )}
               <span>{isMuted ? strings.voiceMuted : strings.voiceOn}</span>
             </button>
@@ -153,15 +183,51 @@ export function Header({
               type="button"
               onClick={onToggleCloudAi}
               aria-pressed={useCloudAi}
-              className={`inline-flex min-h-[48px] items-center gap-2 rounded-xl border-2 px-3.5 py-2 text-base font-bold transition ${
+              className={`inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border-2 px-3 py-2 text-sm font-bold transition ${
                 useCloudAi
                   ? 'border-amber-700 bg-amber-50 text-amber-950'
                   : 'border-slate-300 bg-white text-slate-800 hover:border-slate-500'
               }`}
             >
-              <Sparkles className="h-5 w-5" />
+              <Sparkles className="h-4 w-4" />
               <span>{strings.cloudAiLabel}</span>
             </button>
+
+            {/* Segmented Elder View / Family Guardian Toggle */}
+            <div
+              role="group"
+              aria-label="Elder View / Family Guardian"
+              className="inline-flex min-h-[48px] items-center rounded-xl border-2 border-slate-300 bg-white p-1"
+            >
+              <button
+                type="button"
+                onClick={() => onNavigate('/')}
+                className={`rounded-lg px-3 py-1.5 text-sm font-extrabold transition ${
+                  currentRoute === '/'
+                    ? 'bg-[#0F172A] text-white'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                Elder View
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('/family')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-extrabold transition ${
+                  currentRoute === '/family'
+                    ? 'bg-[#0F172A] text-white'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Users className="h-4 w-4" />
+                <span>Family Guardian</span>
+                {activeAlertCount > 0 && (
+                  <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-600 px-1.5 text-xs font-extrabold text-white">
+                    {activeAlertCount}
+                  </span>
+                )}
+              </button>
+            </div>
           </div>
         </div>
 

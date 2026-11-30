@@ -1,7 +1,10 @@
 import type {
   AnalysisResult,
   DoDontItem,
+  InterrogationQuestionId,
+  InterrogationState,
   LanguageCode,
+  ManipulationTrigger,
   ScamCategory,
   VerdictTier,
 } from '../types/satark.js';
@@ -435,11 +438,148 @@ function getNoiseResult(raw: string, normalized: string, language: LanguageCode)
     dosAndDonts: [],
     matchedSignals: [],
     confidenceScore: 0.25,
+    urgencyScore: 0,
+    manipulationTriggers: [],
     normalizedTranscript: normalized,
     rawTranscript: raw,
     engineUsed: 'local',
     timestamp: new Date().toISOString(),
   };
+}
+
+const TRIGGER_PATTERNS: Array<{
+  id: ManipulationTrigger['id'];
+  label: string;
+  severity: 'high' | 'medium';
+  terms: string[];
+}> = [
+  {
+    id: 'artificial_deadline',
+    label: 'Artificial Deadline',
+    severity: 'high',
+    terms: ['9 baje', 'raat', 'aaj', 'tonight', 'turant', 'abhi', 'expire', 'jaldi', 'disconnect', '10 minute', 'hours'],
+  },
+  {
+    id: 'authority_impersonation',
+    label: 'Authority Impersonation',
+    severity: 'high',
+    terms: ['police', 'cbi', 'customs', 'trai', 'officer', 'bank', 'rbi', 'department', 'bijli', 'court', 'fedex'],
+  },
+  {
+    id: 'credential_harvest',
+    label: 'Credential/PIN Harvest',
+    severity: 'high',
+    terms: ['otp', 'upi_pin', 'pin', 'cvv', 'kyc', 'pan', 'aadhaar', 'card', 'account', 'password', 'batao'],
+  },
+  {
+    id: 'remote_access_trap',
+    label: 'Remote Access Trap',
+    severity: 'high',
+    terms: ['anydesk', 'teamviewer', 'quicksupport', 'screen share', 'apk', 'download', 'install', 'remote'],
+  },
+  {
+    id: 'fear_intimidation',
+    label: 'Fear & Isolation',
+    severity: 'high',
+    terms: ['arrest', 'digital arrest', 'warrant', 'drugs', 'case', 'account block', 'video call', 'dar', 'ghabra'],
+  },
+  {
+    id: 'greed_lure',
+    label: 'Greed / Prize Lure',
+    severity: 'medium',
+    terms: ['lottery', 'kbc', 'prize', 'jeeta', 'inaam', 'cashback', 'refund', 'double', 'bonus', 'galti se paise'],
+  },
+];
+
+export function computeManipulationProfile(
+  normalized: string,
+  category: ScamCategory,
+  tier: VerdictTier,
+): { urgencyScore: number; manipulationTriggers: ManipulationTrigger[] } {
+  if (tier === 'green') {
+    return { urgencyScore: 10, manipulationTriggers: [] };
+  }
+
+  const triggers: ManipulationTrigger[] = [];
+  for (const def of TRIGGER_PATTERNS) {
+    const hits = def.terms.filter((t) => normalized.includes(t));
+    if (hits.length > 0) {
+      triggers.push({
+        id: def.id,
+        label: def.label,
+        severity: def.severity,
+        score: Math.min(98, 55 + hits.length * 14),
+      });
+    }
+  }
+
+  // Ensure category-level signature triggers appear even on concise phrasing
+  if (category === 'electricity_scam' && !triggers.some((t) => t.id === 'artificial_deadline')) {
+    triggers.unshift({
+      id: 'artificial_deadline',
+      label: 'Artificial Deadline',
+      severity: 'high',
+      score: 90,
+    });
+  }
+  if (category === 'digital_arrest_scam' && !triggers.some((t) => t.id === 'authority_impersonation')) {
+    triggers.unshift({
+      id: 'authority_impersonation',
+      label: 'Authority Impersonation',
+      severity: 'high',
+      score: 96,
+    });
+  }
+  if (category === 'screen_share_apk_scam' && !triggers.some((t) => t.id === 'remote_access_trap')) {
+    triggers.unshift({
+      id: 'remote_access_trap',
+      label: 'Remote Access Trap',
+      severity: 'high',
+      score: 96,
+    });
+  }
+
+  const baseScore = tier === 'red' ? 78 : 44;
+  const triggerBoost = Math.min(20, triggers.length * 6);
+  const urgencyScore = Math.min(98, baseScore + triggerBoost);
+
+  return { urgencyScore, manipulationTriggers: triggers.slice(0, 4) };
+}
+
+function getInterrogationPromptText(
+  questionId: InterrogationQuestionId,
+  language: LanguageCode,
+  isSecondStep = false,
+): string {
+  if (questionId === 'pin_or_details') {
+    if (language === 'en-IN') {
+      return isSecondStep
+        ? 'One more quick check — did the caller ask for your OTP, UPI PIN, or bank details? Please say Yes or No.'
+        : 'Did you enter your UPI PIN, OTP, or bank details on that link? Please say Yes or No.';
+    }
+    if (language === 'gujarati') {
+      return isSecondStep
+        ? 'એક વધુ પ્રશ્ન — શું કોલરે તમારી પાસે OTP, UPI PIN કે બેંક વિગતો માંગી છે? હા કે ના બોલો.'
+        : 'શું તમે તે લિંક પર તમારો UPI PIN કે બેંક વિગતો નાખી છે? હા કે ના બોલો.';
+    }
+    return isSecondStep
+      ? 'Ek aur sawaal — kya caller ne aapse koi OTP, UPI PIN ya bank details maangi hain? Haan ya na bolein.'
+      : 'Kya aapne us link par apna UPI PIN ya bank details daali hain? Haan ya na bolein.';
+  }
+
+  if (language === 'en-IN') {
+    return isSecondStep
+      ? 'Good. One more quick question — did the caller ask you to install AnyDesk, QuickSupport, or any app? Please say Yes or No.'
+      : 'Did the caller ask you to install AnyDesk, QuickSupport, or any remote app? Please say Yes or No.';
+  }
+  if (language === 'gujarati') {
+    return isSecondStep
+      ? 'સરસ. એક વધુ પ્રશ્ન — શું કોલરે તમને AnyDesk, QuickSupport કે કોઈ એપ ઇન્સ્ટોલ કરવાનું કહ્યું છે? હા કે ના બોલો.'
+      : 'શું કોલરે તમને AnyDesk, QuickSupport કે કોઈ એપ ઇન્સ્ટોલ કરવાનું કહ્યું છે? હા કે ના બોલો.';
+  }
+  return isSecondStep
+    ? 'Achha hai. Ek aur sawaal — kya caller ne AnyDesk, QuickSupport ya koi app install karne ko kaha hai? Haan ya na bolein.'
+    : 'Kya caller ne AnyDesk ya QuickSupport app install karne ko kaha hai? Haan ya na bolein.';
 }
 
 function getLocalizedCategoryCopy(
@@ -962,6 +1102,21 @@ export function escalateClarificationAnswer(
       helplineNote: copy.helplineNote,
       matchedSignals: ['Details/PIN entered on unverified link'],
       confidenceScore: 0.98,
+      urgencyScore: 98,
+      manipulationTriggers: [
+        {
+          id: 'credential_harvest',
+          label: 'Credential/PIN Harvest',
+          severity: 'high',
+          score: 98,
+        },
+        {
+          id: 'artificial_deadline',
+          label: 'Immediate 1930 Action Needed',
+          severity: 'high',
+          score: 92,
+        },
+      ],
       normalizedTranscript: normalized,
       rawTranscript: originalTranscript,
       engineUsed: 'local',
@@ -1022,11 +1177,130 @@ export function escalateClarificationAnswer(
     dosAndDonts: safeRecovery.dosAndDonts,
     matchedSignals: ['No PIN/OTP entered'],
     confidenceScore: 0.92,
+    urgencyScore: 10,
+    manipulationTriggers: [],
     normalizedTranscript: normalized,
     rawTranscript: originalTranscript,
     engineUsed: 'local',
     timestamp: new Date().toISOString(),
   };
+}
+
+export function advanceInterrogation(
+  current: AnalysisResult,
+  answer: 'yes' | 'no',
+  language: LanguageCode = 'hinglish',
+  guardianName = 'Rohan',
+  guardianRelation = 'Son',
+): AnalysisResult {
+  const activeQuestion: InterrogationQuestionId =
+    current.interrogation?.questionId ?? 'pin_or_details';
+  const currentStep = current.interrogation?.step ?? 1;
+  const maxSteps = current.interrogation?.maxSteps ?? 2;
+  const nextHistory = [
+    ...(current.interrogation?.history ?? []),
+    { questionId: activeQuestion, answer },
+  ];
+
+  if (answer === 'yes') {
+    if (activeQuestion === 'remote_app_install') {
+      const apkCopy = getLocalizedCategoryCopy(
+        'screen_share_apk_scam',
+        current.normalizedTranscript,
+        language,
+      );
+      return {
+        status: 'verdict',
+        tier: 'red',
+        category: 'screen_share_apk_scam',
+        categoryTag: apkCopy.categoryTag,
+        title:
+          language === 'en-IN'
+            ? 'KHATRA — Critical Remote-Access Scam!'
+            : language === 'gujarati'
+              ? 'ખતરો — રિમોટ એક્સેસ સ્કેમ!'
+              : 'KHATRA — Remote Access Scam Confirmed!',
+        explanation: apkCopy.explanation,
+        spokenSummary: apkCopy.spokenSummary,
+        dosAndDonts: apkCopy.dosAndDonts,
+        followUpPrompt: getFollowUpPrompt('red', language, guardianName, guardianRelation),
+        helplineNote: apkCopy.helplineNote,
+        matchedSignals: ['Caller asked for AnyDesk / QuickSupport / APK install'],
+        confidenceScore: 0.98,
+        urgencyScore: 98,
+        manipulationTriggers: [
+          {
+            id: 'remote_access_trap',
+            label: 'Remote Access Trap',
+            severity: 'high',
+            score: 98,
+          },
+          {
+            id: 'authority_impersonation',
+            label: 'Escalated Threat',
+            severity: 'high',
+            score: 88,
+          },
+        ],
+        normalizedTranscript: current.normalizedTranscript,
+        rawTranscript: current.rawTranscript,
+        engineUsed: 'local',
+        timestamp: new Date().toISOString(),
+      };
+    }
+
+    return escalateClarificationAnswer(
+      'yes',
+      current.rawTranscript,
+      language,
+      guardianName,
+      guardianRelation,
+    );
+  }
+
+  // Answer is NO — ask Turn 2 if still at step 1
+  if (currentStep < maxSteps) {
+    const nextQuestionId: InterrogationQuestionId =
+      activeQuestion === 'pin_or_details' ? 'remote_app_install' : 'pin_or_details';
+    const nextQuestionText = getInterrogationPromptText(
+      nextQuestionId,
+      language,
+      true,
+    );
+    const nextInterrogation: InterrogationState = {
+      step: currentStep + 1,
+      maxSteps,
+      questionId: nextQuestionId,
+      questionText: nextQuestionText,
+      history: nextHistory,
+    };
+
+    return {
+      ...current,
+      tier: 'amber',
+      clarifyingQuestion: nextQuestionText,
+      spokenSummary: nextQuestionText,
+      interrogation: nextInterrogation,
+      followUpPrompt: undefined,
+      matchedSignals: [
+        ...current.matchedSignals,
+        activeQuestion === 'pin_or_details'
+          ? 'No PIN/OTP entered'
+          : 'No remote app installed',
+      ].slice(0, 5),
+      urgencyScore: 48,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  // Both checks cleared -> calm safe closure
+  return escalateClarificationAnswer(
+    'no',
+    current.rawTranscript,
+    language,
+    guardianName,
+    guardianRelation,
+  );
 }
 
 export function classifyTranscript(
@@ -1115,9 +1389,39 @@ export function classifyTranscript(
   const chosenCategory: ScamCategory = bestRule ? bestRule.category : 'ambiguous_caution';
   const chosenTier: VerdictTier = bestRule ? bestRule.tier : 'amber';
   const copy = getLocalizedCategoryCopy(chosenCategory, normalized, language);
+  const { urgencyScore, manipulationTriggers } = computeManipulationProfile(
+    normalized,
+    chosenCategory,
+    chosenTier,
+  );
+
+  let interrogation: InterrogationState | undefined;
+  let clarifyingQuestion = copy.clarifyingQuestion;
+
+  if (chosenCategory === 'panicked_partial_input') {
+    const qText = clarifyingQuestion || getInterrogationPromptText('pin_or_details', language, false);
+    clarifyingQuestion = qText;
+    interrogation = {
+      step: 1,
+      maxSteps: 2,
+      questionId: 'pin_or_details',
+      questionText: qText,
+      history: [],
+    };
+  } else if (chosenCategory === 'ambiguous_caution') {
+    const qText = getInterrogationPromptText('remote_app_install', language, false);
+    clarifyingQuestion = qText;
+    interrogation = {
+      step: 1,
+      maxSteps: 2,
+      questionId: 'remote_app_install',
+      questionText: qText,
+      history: [],
+    };
+  }
 
   const followUpPrompt =
-    chosenCategory === 'panicked_partial_input'
+    interrogation
       ? undefined
       : getFollowUpPrompt(chosenTier, language, guardianName, guardianRelation);
 
@@ -1130,13 +1434,18 @@ export function classifyTranscript(
     categoryTag: copy.categoryTag,
     title: copy.title,
     explanation: copy.explanation,
-    spokenSummary: copy.spokenSummary,
+    spokenSummary: interrogation
+      ? `${copy.spokenSummary} ${clarifyingQuestion}`
+      : copy.spokenSummary,
     dosAndDonts: copy.dosAndDonts,
     followUpPrompt,
-    clarifyingQuestion: copy.clarifyingQuestion,
+    clarifyingQuestion,
     helplineNote: copy.helplineNote,
     matchedSignals: bestSignals.slice(0, 5),
     confidenceScore: Number(confidenceScore.toFixed(2)),
+    urgencyScore,
+    manipulationTriggers,
+    interrogation,
     normalizedTranscript: normalized,
     rawTranscript,
     engineUsed: 'local',
